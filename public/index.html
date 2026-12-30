@@ -165,6 +165,7 @@
 </header>
 <main id="app"></main>
 <footer class="help" style="text-align:center;margin-top:30px;padding:16px 0;border-top:1px solid var(--line)">
+  <p style="margin:0 0 10px">💡 Missing something? Suggest a new feature: <a href="mailto:guedouaromar@gmail.com?subject=TVShowManiacs%20feature%20idea">guedouaromar@gmail.com</a></p>
   <span id="syncState"></span> Data from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a> (not endorsed or certified by TMDB) · where-to-watch by <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a> · schedules by <a href="https://www.tvmaze.com" target="_blank" rel="noopener">TVmaze</a> · <a href="/privacy.html">Privacy &amp; credits</a>
 </footer>
 <div class="toast" id="toast"></div>
@@ -1335,6 +1336,26 @@ let accountLoaded = false;    // true once the lists have been read from the acc
 function lastLogin() { try { return JSON.parse(localStorage.getItem('tvsm.lastLogin')) || {}; } catch (e) { return {}; } }
 function splashHTML() { return `<div class="panel setup"><h2>TVShowManiacs</h2><p class="muted" id="loginMsg">${esc(loginStatus || 'Opening your lists…')}</p><p class="help" id="splashHelp" hidden>Taking longer than usual. <a href="#" id="splashLogin">Go to the sign-in page</a></p></div>`; }
 function bindSplash() { setTimeout(() => { const h = $('#splashHelp'); if (h) h.hidden = false; }, 8000); $('#splashLogin').onclick = e => { e.preventDefault(); booting = false; loginStatus = ''; render(); }; }
+const CONTACT = 'guedouaromar@gmail.com';   // shown on the sign-in help; the footer has its own copy
+// Why a sign-in e-mail was not sent, in plain words
+function mailError(e) {
+  const c = e.code || '', m = e.message || '';
+  if (c === 'email_address_not_authorized' || /not authorized/i.test(m)) return `We can’t send e-mail to this address at the moment. Use “Continue with Google” if your account has the same address, or write to ${CONTACT}.`;
+  if (/rate_limit/.test(c) || e.status === 429) return 'Too many e-mails were sent recently. Wait a while and try again, or use “Continue with Google”.';
+  if (c === 'email_address_invalid' || c === 'validation_failed' || /invalid/i.test(m)) return 'That e-mail address doesn’t look right. Please check it.';
+  if (isOffline(e)) return 'Could not reach the server. Check your connection and try again.';
+  return 'The e-mail could not be sent: ' + m;
+}
+// create: false (recovery) never opens a new, empty account when the address is mistyped
+async function sendLink(input, button, msg, create) {
+  const email = input.value.trim(); if (!/^\S+@\S+\.\S+$/.test(email)) { msg.textContent = 'Enter your e-mail address.'; input.focus(); return; }
+  button.disabled = true; msg.textContent = 'Sending…';
+  const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/', shouldCreateUser: create } }).catch(error => ({ error }));
+  button.disabled = false;
+  const unknown = error && !create && (error.code === 'otp_disabled' || /signups not allowed/i.test(error.message || ''));   // no such account: same answer as success, so nobody can test who is a member
+  if (error && !unknown) msg.textContent = mailError(error);
+  else msg.textContent = create ? 'Check your inbox for the sign-in link.' : `If ${email} has an account, a link is on its way. Open it in this browser. Nothing after a few minutes? Check your spam folder, or try another address you may have used.`;
+}
 function loginHTML() {
   const last = lastLogin();
   return `<div class="panel setup">
@@ -1343,8 +1364,17 @@ function loginHTML() {
     ${sb ? `<button class="primary" id="googleLogin" style="padding:10px 18px">${last.google ? 'Continue as ' + esc(last.email) : 'Continue with Google'}</button>
     ${last.google ? '<div style="margin-top:8px"><button class="small ghost" id="googleOther">Use another Google account</button></div>' : ''}
     <div class="help" style="margin:14px 0 6px">or get a sign-in link by e-mail</div>
-    <div class="split" style="justify-content:center"><input type="text" id="emailLogin" placeholder="you@example.com" value="${esc(last.email || '')}" style="max-width:280px" autocomplete="email"><button id="emailGo">Send link</button></div>
-    <div id="loginMsg" class="help" style="margin-top:10px">${loginStatus ? esc(loginStatus) : ''}</div>`
+    <div class="split" style="justify-content:center"><input type="text" id="emailLogin" placeholder="you@example.com" value="${esc(last.email || '')}" style="max-width:280px;margin:0" autocomplete="email"><button id="emailGo">Send link</button></div>
+    <div id="loginMsg" class="help" role="status" style="margin-top:10px">${loginStatus ? esc(loginStatus) : ''}</div>
+    <p style="margin:16px 0 0"><a href="#" id="recoverOpen" aria-expanded="false" aria-controls="recoverBox">Lost your password or can’t sign in?</a></p>
+    <div id="recoverBox" hidden style="max-width:480px;margin:12px auto 0;padding:14px 16px;border:1px solid var(--line);border-radius:10px;text-align:left">
+      <h3 style="margin:0 0 6px;font-size:15px">Get back into your account</h3>
+      <p class="help" style="margin:0 0 10px">TVShowManiacs has no password of its own. Enter the e-mail address of your account, including the one you use with Google, and we’ll send a link that signs you in. Your lists will be there.</p>
+      <label class="help" for="recoverEmail">Your e-mail address</label>
+      <div class="split" style="margin-top:4px"><input type="email" id="recoverEmail" placeholder="you@example.com" value="${esc(last.email || '')}" autocomplete="email" style="margin:0;flex:1 1 200px;font:inherit;background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px"><button class="primary" id="recoverGo">Send recovery link</button></div>
+      <div id="recoverMsg" class="help" role="status" style="margin-top:8px"></div>
+      <p class="help" style="margin:10px 0 0">Forgot your <b>Google</b> password? Only Google can reset it: <a href="https://accounts.google.com/signin/recovery" target="_blank" rel="noopener">recover your Google account</a>.<br>Still stuck? <a href="mailto:${CONTACT}?subject=${encodeURIComponent('TVShowManiacs: I can’t sign in')}">Write to ${CONTACT}</a>.</p>
+    </div>`
     : `<div class="help">Sign-in is not configured yet (SUPABASE_URL missing in config.js).</div>`}
     <p class="help" style="margin-top:22px">Free, no ads. <a href="/privacy.html">Privacy &amp; credits</a></p>
   </div>`;
@@ -1355,7 +1385,10 @@ function bindLogin() {
   const last = lastLogin();
   $('#googleLogin').onclick = () => google(last.google ? { login_hint: last.email } : {});
   if ($('#googleOther')) $('#googleOther').onclick = () => google({ prompt: 'select_account' });
-  $('#emailGo').onclick = async () => { const email = $('#emailLogin').value.trim(); if (!email) return; const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + '/' } }); $('#loginMsg').textContent = error ? error.message : 'Check your inbox for the sign-in link.'; };
+  $('#emailGo').onclick = () => sendLink($('#emailLogin'), $('#emailGo'), $('#loginMsg'), true);
+  $('#recoverOpen').onclick = e => { e.preventDefault(); const b = $('#recoverBox'); b.hidden = !b.hidden; $('#recoverOpen').setAttribute('aria-expanded', String(!b.hidden)); if (!b.hidden) { if (!$('#recoverEmail').value) $('#recoverEmail').value = $('#emailLogin').value; $('#recoverEmail').focus(); } };
+  $('#recoverGo').onclick = () => sendLink($('#recoverEmail'), $('#recoverGo'), $('#recoverMsg'), false);
+  $('#recoverEmail').onkeydown = e => { if (e.key === 'Enter') $('#recoverGo').click(); };
   $('#emailLogin').onkeydown = e => { if (e.key === 'Enter') $('#emailGo').click(); };
 }
 let loginStatus = '';   // shown on the login panel: what sign-in is doing, or why it failed
