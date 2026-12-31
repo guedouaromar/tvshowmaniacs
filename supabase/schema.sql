@@ -7,7 +7,7 @@ create table if not exists public.profiles (
   username      text unique not null check (username ~ '^[a-z0-9_]{3,24}$'),
   display_name  text,
   avatar_url    text,
-  is_public     boolean not null default true,
+  is_public     boolean not null default false,  -- private until the member switches it on
   region        text not null default 'FR',
   lang          text not null default 'en-US',
   dismissed     jsonb not null default '[]',   -- hidden TV suggestions (tmdb ids)
@@ -34,6 +34,9 @@ begin
 end $$;
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created after insert on auth.users for each row execute procedure public.handle_new_user();
+
+-- new accounts start private (databases created before Dec 2026 had "true" here); existing accounts keep their setting
+alter table public.profiles alter column is_public set default false;
 
 -- streaming services the user pays for (provider names as TMDB spells them)
 alter table public.profiles add column if not exists subscriptions jsonb not null default '[]';

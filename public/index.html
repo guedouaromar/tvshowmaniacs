@@ -1069,7 +1069,7 @@ function settingsHTML() {
       <div class="split"><button class="small" id="signout">Sign out</button><button class="small ghost" id="signoutAll">Sign out everywhere</button></div></div>
     <div class="kv" style="margin-top:14px"><label>Username</label><div><input type="text" id="username" value="${esc(profile ? profile.username : '')}" maxlength="24" placeholder="3–24 letters, digits, _"><div class="help" style="margin-top:4px">Friends find you by username. Your profile link: <b>${location.origin}/#u/${esc(profile ? profile.username : '')}</b></div></div></div>
     <div class="kv"><label>Display name</label><input type="text" id="displayName" value="${esc(profile ? profile.display_name || '' : '')}" maxlength="40"></div>
-    <div class="kv"><label>Profile visibility</label><div><label style="color:var(--text)"><input type="checkbox" id="isPublic" ${profile && profile.is_public ? 'checked' : ''}> Public — members can see my lists and follow me</label><div class="help" style="margin-top:4px">Private means nobody sees your lists, and friends' suggestions won't include you.</div></div></div>
+    <div class="kv"><label>Profile visibility</label><div><label style="color:var(--text)"><input type="checkbox" id="isPublic" ${profile && profile.is_public ? 'checked' : ''}> Public — signed-in members can see my lists and progress</label><div class="help" style="margin-top:4px">Private is the default: nobody else sees your lists, and friends’ suggestions won’t include you. Members can still find your username.</div></div></div>
     <div class="split"><button class="primary" id="saveProfile">Save profile</button></div>
   </div>
   <div class="panel"><h2>My subscriptions</h2>
@@ -1235,7 +1235,8 @@ function friendsHTML() {
   return `<div class="panel"><h2>Find members</h2>
     <div class="search" style="margin:0"><input type="text" id="memberQ" placeholder="Search by username or name…" autocomplete="off"><button id="memberGo">Search</button></div>
     <div id="memberResults">${F.results.map(p => memberRow(p, p.id === user.id ? '<span class="badge">you</span>' : followBtn(p))).join('')}</div>
-    <p class="help" style="margin:10px 0 0">Share your profile link so friends can follow you: <b>${location.origin}/#u/${esc(profile ? profile.username : '')}</b></p></div>
+    <p class="help" style="margin:10px 0 0">Share your profile link so friends can follow you: <b>${location.origin}/#u/${esc(profile ? profile.username : '')}</b></p>
+    ${profile && !profile.is_public ? '<div class="help" style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px">🔒 Your profile is private: friends can find you and follow you, but they can’t see your lists. <button class="small" id="goPublic" style="margin-left:6px">Make my profile public</button></div>' : ''}</div>
   ${gridSec('Friends are watching', F.watching.filter(r => r.poster && !state.shows[r.item_id]).slice(0, 12), r => friendCard(r, 'tv'))}
   ${gridSec('Friends have seen', F.watchingM.filter(r => r.poster && !state.movies[r.item_id]).slice(0, 12), r => friendCard(r, 'movie'))}
   <div class="panel"><h2>Activity</h2>${F.activity.length ? F.activity.slice(0, 40).map(a => `<div class="row">${avatar(a, 32)}<div class="grow"><div class="sub" style="white-space:normal"><a href="#" data-member="${esc(a.username)}" style="color:var(--text);text-decoration:none;font-weight:600">${esc(a.display_name || a.username)}</a> ${a.kind === 'episode' ? `watched <a href="#" data-show="${a.item_id}" style="color:var(--text)">${esc(a.name)}</a> ${code(a.season, a.episode)}` : `saw <a href="#" data-mopen="${a.item_id}" style="color:var(--text)">${esc(a.name)}</a>`}</div></div><span class="help">${relDay(String(a.at).slice(0, 10))}</span></div>`).join('') : '<div class="empty">Follow a few people and their activity shows up here.</div>'}</div>
@@ -1266,6 +1267,10 @@ function bindFriendButtons() {
   document.querySelectorAll('[data-follow]').forEach(b => b.onclick = e => { e.stopPropagation(); follow(b.dataset.follow, true); });
   document.querySelectorAll('[data-unfollow]').forEach(b => b.onclick = e => { e.stopPropagation(); follow(b.dataset.unfollow, false); });
   document.querySelectorAll('[data-member]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); go('member', b.dataset.member); });
+  if ($('#goPublic')) $('#goPublic').onclick = async () => {
+    if (!confirm('Let signed-in members see your shows, movies and progress? You can switch back in Settings at any time.')) return;
+    const { data, error } = await sb.from('profiles').update({ is_public: true }).eq('id', user.id).select().maybeSingle();
+    if (error || !data) return toast('Could not change it: ' + (error ? error.message : 'no profile found')); profile = data; persistSynced(); toast('Your profile is now public'); render(); };
   if ($('#memberQ')) { let t; $('#memberQ').oninput = () => { clearTimeout(t); t = setTimeout(() => searchMembers($('#memberQ').value), 350); }; $('#memberGo').onclick = () => searchMembers($('#memberQ').value); }
 }
 // member profile page
@@ -1278,9 +1283,9 @@ function memberHTML() {
   const card = (r, kind) => recCard({ id: kind === 'tv' ? r.show_id : r.movie_id, name: r.data.name, poster: r.data.poster, year: r.data.year || '', vote: r.data.vote || 0, over: '', genreIds: [] }, kind === 'tv' ? `${r.watched || 0}/${r.total || '?'} episodes` : (r.list === 'seen' ? 'Seen' : 'Wants to watch'), '', kind);
   return `<div class="panel"><div class="detail-head" style="align-items:center">${avatar(p, 72)}
       <div class="grow"><h2>${esc(p.display_name || p.username)}</h2><div class="meta">@${esc(p.username)}${p.is_public ? '' : ' · private profile'}</div>
-      <div class="meta" style="margin-top:6px">${st.episodes || 0} episodes · ${st.shows || 0} shows · ${st.movies || 0} movies · ${st.followers || 0} followers · ${st.following || 0} following</div></div>
+      ${!p.is_public && p.id !== user.id ? '' : `<div class="meta" style="margin-top:6px">${st.episodes || 0} episodes · ${st.shows || 0} shows · ${st.movies || 0} movies · ${st.followers || 0} followers · ${st.following || 0} following</div>`}</div>
       ${p.id === user.id ? '<span class="badge">you</span>' : followBtn(p)}</div></div>
-    ${!p.is_public && p.id !== user.id ? '<div class="panel empty">This profile is private.</div>' : gridSec('Watching', m.shows.filter(r => r.data.poster && !r.archived), r => card(r, 'tv')) + gridSec('Movies', m.movies.filter(r => r.data.poster), r => card(r, 'movie'))}`;
+    ${!p.is_public && p.id !== user.id ? '<div class="panel empty">This profile is private. To share their lists, they can switch it to public in Settings.</div>' : gridSec('Watching', m.shows.filter(r => r.data.poster && !r.archived), r => card(r, 'tv')) + gridSec('Movies', m.movies.filter(r => r.data.poster), r => card(r, 'movie'))}`;
 }
 async function loadMember() {
   const uname = view.arg; memberData = { username: uname, loading: true }; const { data: p } = await sb.from('profiles').select('id,username,display_name,avatar_url,is_public').eq('username', uname).maybeSingle();
@@ -1469,7 +1474,7 @@ async function createProfile(u) {
   let base = (u.email || 'user').split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20); if (base.length < 3) base = 'user' + base;
   for (let i = 0; i < 5; i++) {
     const username = i ? base + '_' + Math.random().toString(36).slice(2, 6) : base;
-    const { data, error } = await sb.from('profiles').insert({ id: u.id, username, display_name: (u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || base, avatar_url: u.user_metadata && u.user_metadata.avatar_url || null }).select().single();
+    const { data, error } = await sb.from('profiles').insert({ id: u.id, username, is_public: false, display_name: (u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || base, avatar_url: u.user_metadata && u.user_metadata.avatar_url || null }).select().single();
     if (data) return data;
     if (/foreign key|not present in table/i.test(error.message)) { forceSignOut('This account no longer exists — please sign in again.'); return null; }
     if (!/duplicate|unique/i.test(error.message)) { toast('Could not create your profile: ' + error.message + ' — did you run schema.sql?'); return null; }

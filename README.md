@@ -99,7 +99,7 @@ If you used the earlier single-file version in the same browser, the app offers 
 
 ## Sharing with friends
 
-Send them the link. Their profile is public by default (they can switch to private in Settings). Your profile link is `https://tvshowmaniacs.pages.dev/#u/<username>`; anyone who opens it can follow you. The **Friends** tab shows what people you follow are watching, what they've seen, and their recent activity; the home page gets a "Friends are watching" row.
+Send them the link. Their profile is private by default (they can make it public from the Friends page or in Settings). Your profile link is `https://tvshowmaniacs.pages.dev/#u/<username>`; anyone who opens it can follow you. The **Friends** tab shows what people you follow are watching, what they've seen, and their recent activity; the home page gets a "Friends are watching" row.
 
 ## Custom domain (optional, later)
 
